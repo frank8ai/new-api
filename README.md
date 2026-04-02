@@ -187,7 +187,7 @@ docker run --name new-api -d --restart always \
 | 🌍 Multi-language | Supports Simplified Chinese, Traditional Chinese, English, French, Japanese |
 | 🔄 Data Compatibility | Fully compatible with the original One API database |
 | 📈 Data Dashboard | Visual console and statistical analysis |
-| 🔒 Permission Management | Token grouping, model restrictions, user management |
+| 🔒 Permission Management | Token grouping, model restrictions, user management, token daily/cumulative usage visibility |
 
 ### 💰 Payment and Billing
 

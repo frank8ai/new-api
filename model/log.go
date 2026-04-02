@@ -16,6 +16,12 @@ import (
 	"gorm.io/gorm"
 )
 
+type TokenUsageSummary struct {
+	TokenId        int `json:"token_id"`
+	DailyUsedQuota int `json:"daily_used_quota"`
+	TotalUsedQuota int `json:"total_used_quota"`
+}
+
 type Log struct {
 	Id               int    `json:"id" gorm:"index:idx_created_at_id,priority:1;index:idx_user_id_id,priority:2"`
 	UserId           int    `json:"user_id" gorm:"index;index:idx_user_id_id,priority:1"`
@@ -70,6 +76,43 @@ func GetLogByTokenId(tokenId int) (logs []*Log, err error) {
 	err = LOG_DB.Model(&Log{}).Where("token_id = ?", tokenId).Order("id desc").Limit(common.MaxRecentItems).Find(&logs).Error
 	formatUserLogs(logs, 0)
 	return logs, err
+}
+
+func SummarizeTokenUsageByIDs(userId int, tokenIDs []int, dayStart int64) (map[int]TokenUsageSummary, error) {
+	result := make(map[int]TokenUsageSummary)
+	if userId == 0 || len(tokenIDs) == 0 {
+		return result, nil
+	}
+
+	type usageRow struct {
+		TokenId        int `gorm:"column:token_id"`
+		DailyUsedQuota int `gorm:"column:daily_used_quota"`
+		TotalUsedQuota int `gorm:"column:total_used_quota"`
+	}
+
+	var rows []usageRow
+	err := LOG_DB.Model(&Log{}).
+		Select(
+			"token_id, "+
+				"COALESCE(SUM(CASE WHEN created_at >= ? THEN quota ELSE 0 END), 0) AS daily_used_quota, "+
+				"COALESCE(SUM(quota), 0) AS total_used_quota",
+			dayStart,
+		).
+		Where("user_id = ? AND token_id IN ? AND type = ?", userId, tokenIDs, LogTypeConsume).
+		Group("token_id").
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	for _, row := range rows {
+		result[row.TokenId] = TokenUsageSummary{
+			TokenId:        row.TokenId,
+			DailyUsedQuota: row.DailyUsedQuota,
+			TotalUsedQuota: row.TotalUsedQuota,
+		}
+	}
+	return result, nil
 }
 
 func RecordLog(userId int, logType int, content string) {

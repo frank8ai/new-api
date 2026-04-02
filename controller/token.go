@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -31,6 +32,45 @@ func buildMaskedTokenResponses(tokens []*model.Token) []*model.Token {
 	return maskedTokens
 }
 
+func hydrateTokenUsage(userID int, tokens []*model.Token) {
+	if userID == 0 || len(tokens) == 0 {
+		return
+	}
+
+	tokenIDs := make([]int, 0, len(tokens))
+	for _, token := range tokens {
+		if token == nil || token.Id == 0 {
+			continue
+		}
+		tokenIDs = append(tokenIDs, token.Id)
+	}
+	if len(tokenIDs) == 0 {
+		return
+	}
+
+	now := time.Now()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	usageMap, err := model.SummarizeTokenUsageByIDs(userID, tokenIDs, dayStart)
+	if err != nil {
+		common.SysError("failed to summarize token usage: " + err.Error())
+		return
+	}
+
+	for _, token := range tokens {
+		if token == nil {
+			continue
+		}
+		usage, ok := usageMap[token.Id]
+		if !ok {
+			token.DailyUsedQuota = 0
+			token.TotalUsedQuota = token.UsedQuota
+			continue
+		}
+		token.DailyUsedQuota = usage.DailyUsedQuota
+		token.TotalUsedQuota = usage.TotalUsedQuota
+	}
+}
+
 func GetAllTokens(c *gin.Context) {
 	userId := c.GetInt("id")
 	pageInfo := common.GetPageQuery(c)
@@ -39,6 +79,7 @@ func GetAllTokens(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	hydrateTokenUsage(userId, tokens)
 	total, _ := model.CountUserTokens(userId)
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(buildMaskedTokenResponses(tokens))
@@ -57,6 +98,7 @@ func SearchTokens(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	hydrateTokenUsage(userId, tokens)
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(buildMaskedTokenResponses(tokens))
 	common.ApiSuccess(c, pageInfo)

@@ -5090,6 +5090,14 @@
           "remain_quota": {
             "type": "integer"
           },
+          "daily_used_quota": {
+            "type": "integer",
+            "description": "Quota consumed by this token since the start of the current day"
+          },
+          "total_used_quota": {
+            "type": "integer",
+            "description": "Total quota consumed by this token across all time"
+          },
           "unlimited_quota": {
             "type": "boolean"
           }

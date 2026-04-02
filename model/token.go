@@ -28,6 +28,8 @@ type Token struct {
 	UsedQuota          int            `json:"used_quota" gorm:"default:0"` // used quota
 	Group              string         `json:"group" gorm:"default:''"`
 	CrossGroupRetry    bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
+	DailyUsedQuota     int            `json:"daily_used_quota" gorm:"-"`
+	TotalUsedQuota     int            `json:"total_used_quota" gorm:"-"`
 	DeletedAt          gorm.DeletedAt `gorm:"index"`
 }
 

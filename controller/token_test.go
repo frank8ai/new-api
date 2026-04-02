@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -28,10 +29,12 @@ type tokenPageResponse struct {
 }
 
 type tokenResponseItem struct {
-	ID     int    `json:"id"`
-	Name   string `json:"name"`
-	Key    string `json:"key"`
-	Status int    `json:"status"`
+	ID             int    `json:"id"`
+	Name           string `json:"name"`
+	Key            string `json:"key"`
+	Status         int    `json:"status"`
+	DailyUsedQuota int    `json:"daily_used_quota"`
+	TotalUsedQuota int    `json:"total_used_quota"`
 }
 
 type tokenKeyResponse struct {
@@ -57,6 +60,9 @@ func setupTokenControllerTestDB(t *testing.T) *gorm.DB {
 
 	if err := db.AutoMigrate(&model.Token{}); err != nil {
 		t.Fatalf("failed to migrate token table: %v", err)
+	}
+	if err := db.AutoMigrate(&model.Log{}); err != nil {
+		t.Fatalf("failed to migrate log table: %v", err)
 	}
 
 	t.Cleanup(func() {
@@ -176,6 +182,142 @@ func TestSearchTokensMasksKeyInResponse(t *testing.T) {
 	}
 	if strings.Contains(recorder.Body.String(), token.Key) {
 		t.Fatalf("search response leaked raw token key: %s", recorder.Body.String())
+	}
+}
+
+func TestGetAllTokensIncludesDailyAndTotalUsedQuota(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	token := seedToken(t, db, 1, "usage-token", "usage1234token5678")
+	otherUserToken := seedToken(t, db, 2, "other-user-token", "other1234token5678")
+
+	now := time.Now()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	logs := []*model.Log{
+		{
+			UserId:    1,
+			TokenId:   token.Id,
+			Type:      model.LogTypeConsume,
+			Quota:     120,
+			CreatedAt: dayStart + 60,
+		},
+		{
+			UserId:    1,
+			TokenId:   token.Id,
+			Type:      model.LogTypeConsume,
+			Quota:     80,
+			CreatedAt: dayStart - 60,
+		},
+		{
+			UserId:    2,
+			TokenId:   otherUserToken.Id,
+			Type:      model.LogTypeConsume,
+			Quota:     999,
+			CreatedAt: dayStart + 60,
+		},
+	}
+	if err := db.Create(&logs).Error; err != nil {
+		t.Fatalf("failed to seed logs: %v", err)
+	}
+
+	ctx, recorder := newAuthenticatedContext(t, http.MethodGet, "/api/token/?p=1&size=10", nil, 1)
+	GetAllTokens(ctx)
+
+	response := decodeAPIResponse(t, recorder)
+	if !response.Success {
+		t.Fatalf("expected success response, got message: %s", response.Message)
+	}
+
+	var page tokenPageResponse
+	if err := common.Unmarshal(response.Data, &page); err != nil {
+		t.Fatalf("failed to decode token page response: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("expected exactly one token, got %d", len(page.Items))
+	}
+	if page.Items[0].DailyUsedQuota != 120 {
+		t.Fatalf("expected daily used quota 120, got %d", page.Items[0].DailyUsedQuota)
+	}
+	if page.Items[0].TotalUsedQuota != 200 {
+		t.Fatalf("expected total used quota 200, got %d", page.Items[0].TotalUsedQuota)
+	}
+}
+
+func TestGetAllTokensFallsBackToTokenUsedQuotaWhenNoLogsExist(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	token := seedToken(t, db, 1, "fallback-token", "fallback1234token5678")
+	if err := db.Model(token).Update("used_quota", 345).Error; err != nil {
+		t.Fatalf("failed to update token used quota: %v", err)
+	}
+
+	ctx, recorder := newAuthenticatedContext(t, http.MethodGet, "/api/token/?p=1&size=10", nil, 1)
+	GetAllTokens(ctx)
+
+	response := decodeAPIResponse(t, recorder)
+	if !response.Success {
+		t.Fatalf("expected success response, got message: %s", response.Message)
+	}
+
+	var page tokenPageResponse
+	if err := common.Unmarshal(response.Data, &page); err != nil {
+		t.Fatalf("failed to decode token page response: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("expected exactly one token, got %d", len(page.Items))
+	}
+	if page.Items[0].DailyUsedQuota != 0 {
+		t.Fatalf("expected daily used quota 0, got %d", page.Items[0].DailyUsedQuota)
+	}
+	if page.Items[0].TotalUsedQuota != 345 {
+		t.Fatalf("expected total used quota 345, got %d", page.Items[0].TotalUsedQuota)
+	}
+}
+
+func TestSearchTokensIncludesDailyAndTotalUsedQuota(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	token := seedToken(t, db, 1, "search-usage-token", "searchusage1234token5678")
+
+	now := time.Now()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	logs := []*model.Log{
+		{
+			UserId:    1,
+			TokenId:   token.Id,
+			Type:      model.LogTypeConsume,
+			Quota:     66,
+			CreatedAt: dayStart + 120,
+		},
+		{
+			UserId:    1,
+			TokenId:   token.Id,
+			Type:      model.LogTypeConsume,
+			Quota:     44,
+			CreatedAt: dayStart - 120,
+		},
+	}
+	if err := db.Create(&logs).Error; err != nil {
+		t.Fatalf("failed to seed logs: %v", err)
+	}
+
+	ctx, recorder := newAuthenticatedContext(t, http.MethodGet, "/api/token/search?keyword=search-usage-token&p=1&size=10", nil, 1)
+	SearchTokens(ctx)
+
+	response := decodeAPIResponse(t, recorder)
+	if !response.Success {
+		t.Fatalf("expected success response, got message: %s", response.Message)
+	}
+
+	var page tokenPageResponse
+	if err := common.Unmarshal(response.Data, &page); err != nil {
+		t.Fatalf("failed to decode search response: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("expected exactly one search result, got %d", len(page.Items))
+	}
+	if page.Items[0].DailyUsedQuota != 66 {
+		t.Fatalf("expected daily used quota 66, got %d", page.Items[0].DailyUsedQuota)
+	}
+	if page.Items[0].TotalUsedQuota != 110 {
+		t.Fatalf("expected total used quota 110, got %d", page.Items[0].TotalUsedQuota)
 	}
 }
 

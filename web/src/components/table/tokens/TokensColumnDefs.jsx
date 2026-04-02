@@ -296,13 +296,26 @@ const renderQuotaUsage = (text, record, t) => {
         <Paragraph copyable={{ content: renderQuota(used) }}>
           {t('已用额度')}: {renderQuota(used)}
         </Paragraph>
+        <Paragraph
+          copyable={{ content: renderQuota(parseInt(record.daily_used_quota) || 0) }}
+        >
+          {t('当天已用')}: {renderQuota(parseInt(record.daily_used_quota) || 0)}
+        </Paragraph>
+        <Paragraph
+          copyable={{ content: renderQuota(parseInt(record.total_used_quota) || 0) }}
+        >
+          {t('累计已用')}: {renderQuota(parseInt(record.total_used_quota) || 0)}
+        </Paragraph>
       </div>
     );
     return (
       <Popover content={popoverContent} position='top'>
-        <Tag color='white' shape='circle'>
-          {t('无限额度')}
-        </Tag>
+        <div className='flex flex-col items-end'>
+          <Tag color='white' shape='circle'>
+            {t('无限额度')}
+          </Tag>
+          {renderUsageSummary(record, t)}
+        </div>
       </Popover>
     );
   }
@@ -318,6 +331,16 @@ const renderQuotaUsage = (text, record, t) => {
       <Paragraph copyable={{ content: renderQuota(total) }}>
         {t('总额度')}: {renderQuota(total)}
       </Paragraph>
+      <Paragraph
+        copyable={{ content: renderQuota(parseInt(record.daily_used_quota) || 0) }}
+      >
+        {t('当天已用')}: {renderQuota(parseInt(record.daily_used_quota) || 0)}
+      </Paragraph>
+      <Paragraph
+        copyable={{ content: renderQuota(parseInt(record.total_used_quota) || 0) }}
+      >
+        {t('累计已用')}: {renderQuota(parseInt(record.total_used_quota) || 0)}
+      </Paragraph>
     </div>
   );
   return (
@@ -332,9 +355,22 @@ const renderQuotaUsage = (text, record, t) => {
             format={() => `${percent.toFixed(0)}%`}
             style={{ width: '100%', marginTop: '1px', marginBottom: 0 }}
           />
+          {renderUsageSummary(record, t)}
         </div>
       </Tag>
     </Popover>
+  );
+};
+
+const renderUsageSummary = (record, t) => {
+  const dailyUsed = parseInt(record.daily_used_quota) || 0;
+  const totalUsed = parseInt(record.total_used_quota) || 0;
+
+  return (
+    <div className='mt-1 flex flex-wrap justify-end gap-1 text-[11px] leading-none'>
+      <span>{`${t('当天已用')}: ${dailyUsed > 0 ? renderQuota(dailyUsed) : t('0')}`}</span>
+      <span>{`${t('累计已用')}: ${totalUsed > 0 ? renderQuota(totalUsed) : t('0')}`}</span>
+    </div>
   );
 };
 
